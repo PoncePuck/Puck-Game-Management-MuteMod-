@@ -39,7 +39,7 @@ public static class VoteCommands
     private static IEnumerator RestoreTickAfterFaceoff(GameManager gm, GamePhase originalPhase, int originalTick)
     {
         // Wait for the faceoff phase to complete naturally (game uses its own faceoff timer)
-        while (gm != null && gm.GameState.Value.Phase == GamePhase.FaceOff)
+        while (gm != null && gm.Phase == GamePhase.FaceOff)
         {
             yield return new WaitForSeconds(0.25f);
         }
@@ -122,7 +122,7 @@ public static class VoteCommands
         {
             var nm = ui.NetworkManager;
             ulong senderSteam = PlayerHelpers.GetSteamIdFromPlayer(player);
-            string senderName = player?.Username?.Value.ToString() ?? "(unknown)";
+            string senderName = player?.Username ?? "(unknown)";
 
             // Handle /y
             if (cmd == "/y")
@@ -178,7 +178,7 @@ public static class VoteCommands
                     return false;
                 }
 
-                string targetName = target != null && target.Username != null ? target.Username.Value.ToString() : targetSteam.ToString();
+                string targetName = target != null && !string.IsNullOrEmpty(target.Username) ? target.Username : targetSteam.ToString();
                 string voteKey = "votemute " + targetSteam;
 
                 return ProcessVote(ui, nm, player, clientId, senderSteam, senderName, voteKey, votesNeeded, 
@@ -198,7 +198,7 @@ public static class VoteCommands
                 return ProcessVote(ui, nm, player, clientId, senderSteam, senderName, voteKey, votesNeeded,
                     "pause the game",
                     () => {
-                        var gm = GameManager.Instance;
+                        var gm = GameCompat.GameManager;
                         if (gm != null)
                         {
                             // B310: Server_Pause removed - freeze players/puck manually
@@ -208,7 +208,7 @@ public static class VoteCommands
                             gm.Server_StopTicking();
                             
                             // Freeze puck with velocity storage
-                            var puck = UnityEngine.Object.FindFirstObjectByType<Puck>();
+                            var puck = UnityEngine.Object.FindAnyObjectByType<Puck>();
                             if (puck != null)
                             {
                                 var rb = puck.GetComponent<Rigidbody>();
@@ -222,7 +222,7 @@ public static class VoteCommands
                                         AngularVelocity = rb.angularVelocity
                                     };
                                 }
-                                puck.Server_Freeze();
+                                GameCompat.FreezePuck(puck);
                             }
                             Broadcast(ui, ORANGE + B + "Vote Passed" + EB + EC + WHITE + " - Game paused" + EC);
                         }
@@ -238,7 +238,7 @@ public static class VoteCommands
                 return ProcessVote(ui, nm, player, clientId, senderSteam, senderName, voteKey, votesNeeded,
                     "resume the game",
                     () => {
-                        var gm = GameManager.Instance;
+                        var gm = GameCompat.GameManager;
                         if (gm != null)
                         {
                             // B310: Server_Resume removed - unfreeze players/puck manually
@@ -248,10 +248,10 @@ public static class VoteCommands
                             gm.Server_StartTicking();
                             
                             // Unfreeze puck with velocity restoration
-                            var puck = UnityEngine.Object.FindFirstObjectByType<Puck>();
+                            var puck = UnityEngine.Object.FindAnyObjectByType<Puck>();
                             if (puck != null)
                             {
-                                puck.Server_Unfreeze();
+                                GameCompat.UnfreezePuck(puck);
                                 if (PlayerMutePlugin.FrozenPuck != null)
                                 {
                                     var rb = puck.GetComponent<Rigidbody>();
@@ -272,10 +272,10 @@ public static class VoteCommands
             if (cmd == "/votefaceoff" || cmd == "/vf")
             {
                 // Don't allow faceoff during goal/replay phases
-                var gmCheck = GameManager.Instance;
+                var gmCheck = GameCompat.GameManager;
                 if (gmCheck != null)
                 {
-                    var currentPhase = gmCheck.GameState.Value.Phase;
+                    var currentPhase = gmCheck.Phase;
                     if (currentPhase == GamePhase.BlueScore || currentPhase == GamePhase.RedScore || currentPhase == GamePhase.Replay)
                     {
                         SendPrivate(ui, clientId, WHITE + "Cannot vote for a faceoff during this time." + EC);
@@ -288,19 +288,19 @@ public static class VoteCommands
                 return ProcessVote(ui, nm, player, clientId, senderSteam, senderName, voteKey, votesNeeded,
                     "call a faceoff",
                     () => {
-                        var gm = GameManager.Instance;
+                        var gm = GameCompat.GameManager;
                         if (gm != null)
                         {
                             // Store current tick to restore after the faceoff timer completes
-                            GamePhase originalPhase = gm.GameState.Value.Phase;
-                            int originalTick = gm.GameState.Value.Tick;
+                            GamePhase originalPhase = gm.Phase;
+                            int originalTick = gm.Tick;
 
                             // Unfreeze everything if currently paused
                             FreezeAllPlayers(false);
-                            var puck = UnityEngine.Object.FindFirstObjectByType<Puck>();
+                            var puck = UnityEngine.Object.FindAnyObjectByType<Puck>();
                             if (puck != null)
                             {
-                                puck.Server_Unfreeze();
+                                GameCompat.UnfreezePuck(puck);
                                 PlayerMutePlugin.FrozenPuck = null;
                             }
 
@@ -347,7 +347,7 @@ public static class VoteCommands
                 return ProcessVote(ui, nm, player, clientId, senderSteam, senderName, voteKey, votesNeeded,
                     "set " + teamName + " goals to " + goals,
                     () => {
-                        var gm = GameManager.Instance;
+                        var gm = GameCompat.GameManager;
                         if (gm != null)
                         {
                             if (isBlue)
@@ -384,7 +384,7 @@ public static class VoteCommands
                 return ProcessVote(ui, nm, player, clientId, senderSteam, senderName, voteKey, votesNeeded,
                     "set time to " + timeStr,
                     () => {
-                        var gm = GameManager.Instance;
+                        var gm = GameCompat.GameManager;
                         if (gm != null)
                         {
                             gm.Server_SetGameState(null, new int?(seconds), null, null, null, null);
@@ -420,7 +420,7 @@ public static class VoteCommands
                 return ProcessVote(ui, nm, player, clientId, senderSteam, senderName, voteKey, votesNeeded,
                     "set state to " + periodStr,
                     () => {
-                        var gm = GameManager.Instance;
+                        var gm = GameCompat.GameManager;
                         if (gm != null)
                         {
                             gm.Server_SetGameState(null, null, new int?(period), null, null, null);

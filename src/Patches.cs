@@ -24,7 +24,7 @@ public static class VoiceMutePatch
 
             var pl = __instance.GetComponent<Player>();
             ulong steam = PlayerHelpers.GetSteamIdFromPlayer(pl);
-            string uname = pl?.Username?.Value.ToString() ?? "(unknown)";
+            string uname = pl?.Username ?? "(unknown)";
 
             bool muted =
                 PlayerMutePlugin.IsMuted(steam) ||
@@ -54,26 +54,16 @@ public static class PlayerBodySpawnPatch
         {
             if (NetworkManager.Singleton == null || !NetworkManager.Singleton.IsServer) return;
 
-            // b897: PlayerBody.Player is now a field set by the PlayerReference change
-            // handler, which the removed ProcessInitialNetworkVariableValues used to
-            // trigger here on spawn. Fall back to resolving the Player from PlayerReference
-            // directly so the re-freeze path still runs.
+            // PlayerBody.OnNetworkPostSpawn attaches the body to its Player before this postfix runs
             var player = __instance.Player;
-            if (player == null)
-            {
-                try
-                {
-                    if (__instance.PlayerReference.Value.TryGet(out var no) && no != null)
-                        player = no.GetComponent<Player>();
-                }
-                catch { }
-            }
-
             if (player == null)
             {
                 Debug.Log($"[MuteMod] PlayerBodySpawnPatch: Player is null on body");
                 return;
             }
+
+            // Replay ghosts reuse the Steam ID of the player they replay; never re-freeze those
+            if (player.IsReplay) return;
 
             ulong steamId = PlayerHelpers.GetSteamIdFromPlayer(player);
             Debug.Log($"[MuteMod] PlayerBodySpawnPatch: Body spawned for steamId {steamId}, frozen count: {PlayerMutePlugin.FrozenPlayers.Count}");
@@ -102,8 +92,8 @@ public static class PlayerBodySpawnPatch
         
         if (body == null) yield break;
         
-        // Use the game's built-in teleport method which handles networking properly
-        try { body.Server_Teleport(state.Position, state.Rotation); } catch { }
+        // Move the body (and its stick) back to where the player was frozen
+        try { GameCompat.TeleportPlayerBody(body, state.Position, state.Rotation); } catch { }
         
         Debug.Log($"[MuteMod] Teleported player {steamId} to position {state.Position}");
         
@@ -118,19 +108,12 @@ public static class PlayerBodySpawnPatch
         // Notify the player
         try
         {
-            var ui = UnityEngine.Object.FindFirstObjectByType<ChatManager>();
-            if (ui != null)
+            var player = body.Player;
+            if (player != null)
             {
-                var player = body.Player;
-                if (player != null)
-                {
-                    var clientId = player.OwnerClientId;
-                    ui.Server_SendChatMessage(
-                        "<color=#FF9500FF><b>SYSTEM</b></color> <color=#FFFFFF>You are still frozen. Returning to frozen position.</color>",
-                        null,
-                        new ulong[] { clientId }
-                    );
-                }
+                ChatServerPatch.EnqueueSystemChat(
+                    new ulong[] { player.OwnerClientId },
+                    "<color=#FF9500FF><b>SYSTEM</b></color> <color=#FFFFFF>You are still frozen. Returning to frozen position.</color>");
             }
         }
         catch { }

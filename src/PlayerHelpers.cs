@@ -10,11 +10,8 @@ public static class PlayerHelpers
     {
         try
         {
-            if (p?.SteamId != null)
-            {
-                if (ulong.TryParse(p.SteamId.Value.ToString(), out ulong val))
-                    return val;
-            }
+            if (p != null && ulong.TryParse(p.SteamId, out ulong val))
+                return val;
             return 0UL;
         }
         catch { return 0UL; }
@@ -30,7 +27,7 @@ public static class PlayerHelpers
             var p = cc.PlayerObject?.GetComponent<Player>();
             if (GetSteamIdFromPlayer(p) == steamId)
             {
-                name = p?.Username?.Value.ToString();
+                name = p?.Username;
                 return !string.IsNullOrEmpty(name);
             }
         }
@@ -47,7 +44,7 @@ public static class PlayerHelpers
             var p = cc.PlayerObject?.GetComponent<Player>();
             if (p == null) continue;
 
-            if (p.Number != null && p.Number.Value == number)
+            if (p.Number == number)
             {
                 clientId = cc.ClientId;
                 return p;
@@ -66,7 +63,7 @@ public static class PlayerHelpers
         {
             var p = cc.PlayerObject?.GetComponent<Player>();
             if (p == null) continue;
-            string rawName = p.Username?.Value.ToString();
+            string rawName = p.Username;
             string n = Norm(rawName);
             if (n == want)
             {
@@ -87,7 +84,7 @@ public static class PlayerHelpers
         {
             var p = cc.PlayerObject?.GetComponent<Player>();
             if (p == null) continue;
-            string rawName = p.Username?.Value.ToString();
+            string rawName = p.Username;
             string n = Norm(rawName);
             if (string.IsNullOrEmpty(n)) continue;
 
