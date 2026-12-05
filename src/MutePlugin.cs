@@ -133,11 +133,19 @@ public class PlayerMutePlugin : IPuckPlugin
     {
         if (steamId == 0) return false;
 
-        // B310: Use the game's built-in AdminManager
-        var serverMgr = NetworkBehaviourSingleton<ServerManager>.Instance;
-        if (serverMgr?.AdminManager != null)
+        string steamIdStr = steamId.ToString();
+
+        // Online players carry the game's own server-admin flag (admin_steam_ids.json, or the host)
+        var player = PlayerRegistry.GetPlayerBySteamId(steamIdStr);
+        if (player != null && player.IsServerAdmin)
+            return true;
+
+        // Offline players: check the admin list directly. AdminManager treats client 0 (the host)
+        // as an admin regardless of Steam ID, so pass a non-host client id for a pure list lookup.
+        var serverMgr = GameCompat.ServerManager;
+        if (serverMgr != null && serverMgr.AdminManager != null)
         {
-            if (serverMgr.AdminManager.IsSteamIdAdmin(steamId.ToString()))
+            if (serverMgr.AdminManager.IsServerAdmin(ulong.MaxValue, steamIdStr))
                 return true;
         }
 

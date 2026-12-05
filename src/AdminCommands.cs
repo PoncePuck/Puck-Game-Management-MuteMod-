@@ -57,17 +57,7 @@ public static class ChatServerPatch
 
     internal static ChatMessage CreateSystemChatMessage(string msg)
     {
-        return new ChatMessage
-        {
-            Username = null,
-            Content = new FixedString512Bytes(msg ?? string.Empty),
-            Timestamp = Time.realtimeSinceStartupAsDouble,
-            IsQuickChat = false,
-            IsTeamChat = false,
-            IsSystem = true,
-            SteamID = null,
-            Team = null,
-        };
+        return ChatMessage.CreateSystem(msg ?? string.Empty);
     }
 
     internal static void EnqueueSystemChat(ulong[] clientIds, string msg)
@@ -86,9 +76,7 @@ public static class ChatServerPatch
 
     internal static void FlushPendingChats()
     {
-        ChatManager ui = NetworkBehaviourSingleton<ChatManager>.Instance;
-        if (ui == null)
-            ui = UnityEngine.Object.FindFirstObjectByType<ChatManager>();
+        ChatManager ui = GameCompat.ChatManager;
         if (ui == null) return;
 
         while (true)
@@ -109,7 +97,7 @@ public static class ChatServerPatch
     {
         try
         {
-            var gameModeManager = GameModeManager.Instance;
+            var gameModeManager = GameCompat.GameModeManager;
             if (gameModeManager == null) return fallbackTick;
 
             var selectedGameModeField = typeof(GameModeManager).GetField("selectedGameMode", BindingFlags.Instance | BindingFlags.NonPublic);
@@ -343,8 +331,8 @@ public static class ChatServerPatch
             return false;
         }
 
-        string senderName = player?.Username?.Value.ToString() ?? "(unknown)";
-        string targetName = target?.Username?.Value.ToString() ?? targetSteam.ToString();
+        string senderName = player?.Username ?? "(unknown)";
+        string targetName = target?.Username ?? targetSteam.ToString();
         string senderColor = PlayerHelpers.TeamColor(player);
         string targetColor = PlayerHelpers.TeamColor(target);
 
@@ -376,7 +364,7 @@ public static class ChatServerPatch
                     string tl = tMuted ? PlayerMutePlugin.GetMuteLeftHuman(tSteam) : "";
                     string tRole = PlayerMutePlugin.GetRoleTitle(tSteam);
                     if (string.IsNullOrEmpty(tRole)) tRole = "PLAYER";
-                    SendPrivate(ui, clientId, WHITE + B + (t?.Username?.Value.ToString() ?? tSteam.ToString()) + ": SteamId=" + tSteam +
+                    SendPrivate(ui, clientId, WHITE + B + (t?.Username ?? tSteam.ToString()) + ": SteamId=" + tSteam +
                         "  Role=" + tRole +
                         "  Muted=" + tMuted + (tMuted ? " (" + tl + ")" : "") +
                         "  Team=" + (t != null ? t.Team.ToString() : "(offline)") + EB + EC);
@@ -392,7 +380,7 @@ public static class ChatServerPatch
             string sTl = sMuted ? PlayerMutePlugin.GetMuteLeftHuman(senderSteam) : "";
             string sRole = PlayerMutePlugin.GetRoleTitle(senderSteam);
             if (string.IsNullOrEmpty(sRole)) sRole = "PLAYER";
-            SendPrivate(ui, clientId, WHITE + B + player.Username.Value + EB + ": SteamId=" + senderSteam +
+            SendPrivate(ui, clientId, WHITE + B + player.Username + EB + ": SteamId=" + senderSteam +
                 "  Role=" + sRole +
                 "  Muted=" + sMuted + (sMuted ? " (" + sTl + ")" : "") +
                 "  Team=" + player.Team + EC);
@@ -617,7 +605,7 @@ public static class ChatServerPatch
 
     private static bool HandlePauseTimer(ChatManager ui, ulong clientId, ulong senderSteam)
     {
-        var gm = GameManager.Instance;
+        var gm = GameCompat.GameManager;
         if (gm == null)
         {
             SendPrivate(ui, clientId, WHITE + "GameManager not found." + EC);
@@ -631,7 +619,7 @@ public static class ChatServerPatch
 
     private static bool HandleResumeTimer(ChatManager ui, ulong clientId, ulong senderSteam)
     {
-        var gm = GameManager.Instance;
+        var gm = GameCompat.GameManager;
         if (gm == null)
         {
             SendPrivate(ui, clientId, WHITE + "GameManager not found." + EC);
@@ -657,7 +645,7 @@ public static class ChatServerPatch
             return false;
         }
 
-        string targetName = target.Username != null ? target.Username.Value.ToString() : targetSteam.ToString();
+        string targetName = !string.IsNullOrEmpty(target.Username) ? target.Username : targetSteam.ToString();
 
         if (ui.NetworkManager.IsHost && targetClientId == 0)
         {
@@ -685,7 +673,7 @@ public static class ChatServerPatch
 
         if (!string.IsNullOrEmpty(arg1) && arg1.Equals("puck", StringComparison.OrdinalIgnoreCase))
         {
-            var puck = UnityEngine.Object.FindFirstObjectByType<Puck>();
+            var puck = UnityEngine.Object.FindAnyObjectByType<Puck>();
             if (puck == null)
             {
                 SendPrivate(ui, clientId, WHITE + "Puck not found." + EC);
@@ -694,7 +682,7 @@ public static class ChatServerPatch
 
             if (un)
             {
-                puck.Server_Unfreeze();
+                GameCompat.UnfreezePuck(puck);
                 // Restore puck velocity
                 if (PlayerMutePlugin.FrozenPuck != null)
                 {
@@ -721,7 +709,7 @@ public static class ChatServerPatch
                         AngularVelocity = rb.angularVelocity
                     };
                 }
-                puck.Server_Freeze();
+                GameCompat.FreezePuck(puck);
             }
 
             Broadcast(ui, ORANGE + B + PlayerMutePlugin.GetRoleTitle(senderSteam) + EB + EC + WHITE + " has " + (un ? "unfrozen" : "frozen") + " the puck");
@@ -740,7 +728,7 @@ public static class ChatServerPatch
             return false;
         }
 
-        string tName = (tgt != null && tgt.Username != null) ? tgt.Username.Value.ToString() : tgtSteam.ToString();
+        string tName = (tgt != null && !string.IsNullOrEmpty(tgt.Username)) ? tgt.Username : tgtSteam.ToString();
 
         if (!TryFreezePlayer(tgt, !un))
         {
@@ -780,7 +768,7 @@ public static class ChatServerPatch
         }
 
         bool doMute = cmd == "/mute" || cmd == "/m" || cmd == "/muteid";
-        string targetName = target != null && target.Username != null ? target.Username.Value.ToString() : targetSteam.ToString();
+        string targetName = target != null && !string.IsNullOrEmpty(target.Username) ? target.Username : targetSteam.ToString();
 
         if (doMute)
         {
@@ -830,7 +818,7 @@ public static class ChatServerPatch
 
         target.Server_SetGameState(team: newTeam);
 
-        Broadcast(ui, ORANGE + B + PlayerMutePlugin.GetRoleTitle(senderSteam) + EB + EC + WHITE + " has changed " + target.Username.Value +
+        Broadcast(ui, ORANGE + B + PlayerMutePlugin.GetRoleTitle(senderSteam) + EB + EC + WHITE + " has changed " + target.Username +
             " to " + teamColor + B + teamPretty + EB + EC);
         return false;
     }
@@ -855,7 +843,7 @@ public static class ChatServerPatch
         t1.Server_SetGameState(team: team2);
         t2.Server_SetGameState(team: team1);
 
-        string n1 = t1.Username.Value.ToString(), n2 = t2.Username.Value.ToString();
+        string n1 = t1.Username, n2 = t2.Username;
         string c1 = PlayerHelpers.TeamColor(t1), c2 = PlayerHelpers.TeamColor(t2);
         Broadcast(ui, ORANGE + B + PlayerMutePlugin.GetRoleTitle(senderSteam) + EB + EC +
             WHITE + " has swapped " + c1 + B + n1 + EB + EC +
@@ -897,7 +885,7 @@ public static class ChatServerPatch
             return false;
         }
 
-        string targetName = target.Username != null ? target.Username.Value.ToString() : targetSteam.ToString();
+        string targetName = !string.IsNullOrEmpty(target.Username) ? target.Username : targetSteam.ToString();
 
         if (ui.NetworkManager.IsHost && targetClientId == 0)
         {
@@ -933,7 +921,7 @@ public static class ChatServerPatch
             return false;
         }
 
-        string targetName = target.Username != null ? target.Username.Value.ToString() : targetSteam.ToString();
+        string targetName = !string.IsNullOrEmpty(target.Username) ? target.Username : targetSteam.ToString();
 
         var rigidbodies = target.GetComponentsInChildren<Rigidbody>();
         if (rigidbodies != null && rigidbodies.Length > 0)
@@ -976,7 +964,7 @@ public static class ChatServerPatch
             return false;
         }
 
-        string targetName = target.Username != null ? target.Username.Value.ToString() : targetSteam.ToString();
+        string targetName = !string.IsNullOrEmpty(target.Username) ? target.Username : targetSteam.ToString();
 
         var rigidbodies = target.GetComponentsInChildren<Rigidbody>();
         bool jumped = false;
@@ -1011,7 +999,7 @@ public static class ChatServerPatch
 
     private static bool HandlePauseAll(ChatManager ui, ulong clientId, ulong senderSteam, bool isAdmin, bool isMod)
     {
-        var gm = GameManager.Instance;
+        var gm = GameCompat.GameManager;
         if (gm == null)
         {
             SendPrivate(ui, clientId, WHITE + "GameManager not found." + EC);
@@ -1025,7 +1013,7 @@ public static class ChatServerPatch
         gm.Server_StopTicking();
         
         // Freeze puck with velocity storage
-        var puck = UnityEngine.Object.FindFirstObjectByType<Puck>();
+        var puck = UnityEngine.Object.FindAnyObjectByType<Puck>();
         if (puck != null)
         {
             var rb = puck.GetComponent<Rigidbody>();
@@ -1039,7 +1027,7 @@ public static class ChatServerPatch
                     AngularVelocity = rb.angularVelocity
                 };
             }
-            puck.Server_Freeze();
+            GameCompat.FreezePuck(puck);
         }
         
         string staffType = isAdmin ? "ADMIN" : (isMod ? "MOD" : "LEAGUE STAFF");
@@ -1049,7 +1037,7 @@ public static class ChatServerPatch
 
     private static bool HandleResumeAll(ChatManager ui, ulong clientId, ulong senderSteam, bool isAdmin, bool isMod)
     {
-        var gm = GameManager.Instance;
+        var gm = GameCompat.GameManager;
         if (gm == null)
         {
             SendPrivate(ui, clientId, WHITE + "GameManager not found." + EC);
@@ -1063,10 +1051,10 @@ public static class ChatServerPatch
         gm.Server_StartTicking();
         
         // Unfreeze puck with velocity restoration
-        var puck = UnityEngine.Object.FindFirstObjectByType<Puck>();
+        var puck = UnityEngine.Object.FindAnyObjectByType<Puck>();
         if (puck != null)
         {
-            puck.Server_Unfreeze();
+            GameCompat.UnfreezePuck(puck);
             if (PlayerMutePlugin.FrozenPuck != null)
             {
                 var rb = puck.GetComponent<Rigidbody>();
@@ -1098,7 +1086,7 @@ public static class ChatServerPatch
             return false;
         }
 
-        var gm = GameManager.Instance;
+        var gm = GameCompat.GameManager;
         if (gm == null)
         {
             SendPrivate(ui, clientId, WHITE + "GameManager not found." + EC);
@@ -1137,7 +1125,7 @@ public static class ChatServerPatch
             return false;
         }
 
-        var gm = GameManager.Instance;
+        var gm = GameCompat.GameManager;
         if (gm == null)
         {
             SendPrivate(ui, clientId, WHITE + "GameManager not found." + EC);
@@ -1172,7 +1160,7 @@ public static class ChatServerPatch
             return false;
         }
 
-        var gm = GameManager.Instance;
+        var gm = GameCompat.GameManager;
         if (gm == null)
         {
             SendPrivate(ui, clientId, WHITE + "GameManager not found." + EC);
@@ -1194,7 +1182,7 @@ public static class ChatServerPatch
 
     private static bool HandleFaceoff(ChatManager ui, ulong clientId, ulong senderSteam, bool isAdmin, bool isMod)
     {
-        var gm = GameManager.Instance;
+        var gm = GameCompat.GameManager;
         if (gm == null)
         {
             SendPrivate(ui, clientId, WHITE + "GameManager not found." + EC);
@@ -1202,7 +1190,7 @@ public static class ChatServerPatch
         }
 
         // Don't allow faceoff during goal/replay phases
-        var currentPhase = gm.GameState.Value.Phase;
+        var currentPhase = gm.Phase;
         if (currentPhase == GamePhase.BlueScore || currentPhase == GamePhase.RedScore || currentPhase == GamePhase.Replay || currentPhase == GamePhase.FaceOff || currentPhase == GamePhase.Intermission || currentPhase == GamePhase.GameOver)
         {
             SendPrivate(ui, clientId, WHITE + "Cannot call a faceoff during this time." + EC);
@@ -1210,15 +1198,15 @@ public static class ChatServerPatch
         }
 
         // Store the current tick so we can restore it after the faceoff timer completes
-        GamePhase originalPhase = gm.GameState.Value.Phase;
-        int originalTick = gm.GameState.Value.Tick;
+        GamePhase originalPhase = gm.Phase;
+        int originalTick = gm.Tick;
 
         // Unfreeze everything if currently paused
         FreezeAllPlayers(false);
-        var puck = UnityEngine.Object.FindFirstObjectByType<Puck>();
+        var puck = UnityEngine.Object.FindAnyObjectByType<Puck>();
         if (puck != null)
         {
-            puck.Server_Unfreeze();
+            GameCompat.UnfreezePuck(puck);
             PlayerMutePlugin.FrozenPuck = null;
         }
 
@@ -1238,7 +1226,7 @@ public static class ChatServerPatch
     private static System.Collections.IEnumerator RestoreTickAfterFaceoff(GameManager gm, GamePhase originalPhase, int originalTick)
     {
         // Wait for the faceoff phase to complete naturally (game uses its own faceoff timer)
-        while (gm != null && gm.GameState.Value.Phase == GamePhase.FaceOff)
+        while (gm != null && gm.Phase == GamePhase.FaceOff)
         {
             yield return new WaitForSeconds(0.25f);
         }
