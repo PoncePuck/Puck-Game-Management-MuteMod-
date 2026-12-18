@@ -31,7 +31,7 @@ public class MuteExpiryChecker : MonoBehaviour
         foreach (var voteKey in expiredVotes)
         {
             PlayerMutePlugin.ActiveVotes.Remove(voteKey);
-            var ui = UnityEngine.Object.FindFirstObjectByType<ChatManager>();
+            var ui = UnityEngine.Object.FindAnyObjectByType<ChatManager>();
             if (ui != null)
             {
                 ChatServerPatch.BroadcastSystem(ui, "<color=#FF9500FF><b>Vote</b></color> <color=#FFFFFF>" + voteKey + " has expired.</color>");
@@ -56,7 +56,7 @@ public class MuteExpiryChecker : MonoBehaviour
                 if (!PlayerHelpers.TryGetNameBySteamId(steamId, out name))
                     name = steamId.ToString();
 
-                var ui = UnityEngine.Object.FindFirstObjectByType<ChatManager>();
+                var ui = UnityEngine.Object.FindAnyObjectByType<ChatManager>();
                 if (ui != null)
                 {
                     ChatServerPatch.BroadcastSystem(

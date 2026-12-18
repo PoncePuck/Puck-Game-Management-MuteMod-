@@ -22,9 +22,13 @@
   <ItemGroup>
     <PackageReference Include="System.Net.Http" Version="4.3.4" />
   </ItemGroup>
-<Target Name="PostBuildMoveDll" AfterTargets="Build">
+<!-- The game now loads a plugin from Plugins\<Id>\B<game build>\ when that folder exists, and flags the
+     plugin as incompatible when no folder matches the running build. Pass the build number to deploy into
+     it, e.g. "dotnet build -p:PuckBuild=1234"; without it the DLL goes to the plugin's root folder. -->
+<Target Name="PostBuildMoveDll" AfterTargets="Build" Condition="'$(OS)' == 'Windows_NT'">
   <PropertyGroup>
     <TargetDir>C:\Program Files (x86)\Steam\steamapps\common\Puck\Plugins\MuteMod</TargetDir>
+    <TargetDir Condition="'$(PuckBuild)' != ''">$(TargetDir)\B$(PuckBuild)</TargetDir>
   </PropertyGroup>
 
   <MakeDir Directories="$(TargetDir)" />
