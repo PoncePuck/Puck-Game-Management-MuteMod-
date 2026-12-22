@@ -1,4 +1,4 @@
-// MuteExpiryChecker.cs - Handles mute expiration and vote timeout
+// MuteExpiryChecker.cs - Handles mute expiration (the game's VoteManager times out votes)
 
 using System;
 using System.Collections.Generic;
@@ -18,25 +18,6 @@ public class MuteExpiryChecker : MonoBehaviour
 
         if (Time.realtimeSinceStartup < nextCheckTime) return;
         nextCheckTime = Time.realtimeSinceStartup + 10f;
-
-        // Check expired votes
-        var expiredVotes = new List<string>();
-        foreach (var kv in PlayerMutePlugin.ActiveVotes)
-        {
-            kv.Value.Timeout -= 10f;
-            if (kv.Value.Timeout <= 0f)
-                expiredVotes.Add(kv.Key);
-        }
-        
-        foreach (var voteKey in expiredVotes)
-        {
-            PlayerMutePlugin.ActiveVotes.Remove(voteKey);
-            var ui = UnityEngine.Object.FindAnyObjectByType<ChatManager>();
-            if (ui != null)
-            {
-                ChatServerPatch.BroadcastSystem(ui, "<color=#FF9500FF><b>Vote</b></color> <color=#FFFFFF>" + voteKey + " has expired.</color>");
-            }
-        }
 
         // Check expired mutes
         var expired = new List<ulong>();

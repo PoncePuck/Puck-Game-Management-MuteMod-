@@ -24,19 +24,6 @@ public class PlayerMutePlugin : IPuckPlugin
     // Mute expirations (UTC). Missing key == permanent
     public static readonly Dictionary<ulong, DateTime> MutedUntilUtc = new Dictionary<ulong, DateTime>();
 
-    // Vote tracking
-    public class VoteData
-    {
-        public string Command;
-        public HashSet<ulong> Voters = new HashSet<ulong>();
-        public int VotesNeeded;
-        public float Timeout = 60f;
-        public object Data;
-        public Action OnSuccess;
-    }
-    
-    public static Dictionary<string, VoteData> ActiveVotes = new Dictionary<string, VoteData>();
-
     public static MuteConfig Config { get; internal set; } = new MuteConfig();
 
     // Runtime-only: Server admins from server_configuration.json

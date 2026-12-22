@@ -8,12 +8,14 @@ public static class GameCompat
     private static ChatManager chatManager;
     private static ServerManager serverManager;
     private static GameModeManager gameModeManager;
+    private static VoteManager voteManager;
 
     // The manager singletons no longer expose a public Instance, so look them up in the scene and cache them.
     public static GameManager GameManager => Resolve(ref gameManager);
     public static ChatManager ChatManager => Resolve(ref chatManager);
     public static ServerManager ServerManager => Resolve(ref serverManager);
     public static GameModeManager GameModeManager => Resolve(ref gameModeManager);
+    public static VoteManager VoteManager => Resolve(ref voteManager);
 
     private static T Resolve<T>(ref T cached) where T : Object
     {
