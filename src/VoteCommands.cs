@@ -1,8 +1,12 @@
 // VoteCommands.cs - Vote command handlers
+// Votes run through the game's VoteManager, so they appear in the in-game vote panel (the same one
+// /vk, /vs and /vw use) and players can answer with the Vote Yes / Vote No keys as well as /y and /n.
 
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.Text;
+using Unity.Collections;
 using Unity.Netcode;
 using UnityEngine;
 
@@ -14,6 +18,11 @@ public static class VoteCommands
     private const string BLUE = ChatColors.BLUE;
     private const string B = ChatColors.B, EB = ChatColors.EB, EC = ChatColors.EC;
 
+    // Names of MuteMod's votes start with this, to tell them apart from the game's own votes (kick, start, ...)
+    private const string VOTE_NAME_PREFIX = "mm:";
+
+    private static readonly PlayerTeam[] PlayingTeams = { PlayerTeam.Blue, PlayerTeam.Red };
+
     public static bool IsVoteCommand(string cmd)
     {
         return cmd == "/votemute" || cmd == "/vm" ||
@@ -23,7 +32,7 @@ public static class VoteCommands
                cmd == "/votesetgoals" || cmd == "/vsg" ||
                cmd == "/votesettime" || cmd == "/vst" ||
                cmd == "/votesetstate" || cmd == "/vss" ||
-               cmd == "/y";
+               cmd == "/y" || cmd == "/n";
     }
 
     private static void SendPrivate(ChatManager ui, ulong clientId, string msg)
@@ -121,41 +130,18 @@ public static class VoteCommands
         try
         {
             var nm = ui.NetworkManager;
-            ulong senderSteam = PlayerHelpers.GetSteamIdFromPlayer(player);
-            string senderName = player?.Username ?? "(unknown)";
 
-            // Handle /y
-            if (cmd == "/y")
+            // /y and /n answer the oldest vote the player has not answered yet, like the Vote Yes / Vote No keys
+            if (cmd == "/y" || cmd == "/n")
             {
-                foreach (var kvp in PlayerMutePlugin.ActiveVotes)
-                {
-                    var voteData = kvp.Value;
-                    if (!voteData.Voters.Contains(senderSteam))
-                    {
-                        return ProcessVoteYes(ui, nm, player, clientId, senderSteam, senderName, kvp.Key, voteData);
-                    }
-                }
-                SendPrivate(ui, clientId, WHITE + "No active votes to vote on, or you've already voted." + EC);
+                return CastPendingVote(ui, player, clientId, cmd == "/y");
+            }
+
+            if (player.Team != PlayerTeam.Red && player.Team != PlayerTeam.Blue)
+            {
+                SendPrivate(ui, clientId, WHITE + "Only players on Red or Blue teams can vote." + EC);
                 return false;
             }
-
-            int activeCount = ChatServerPatch.GetActivePlayersCount(nm);
-            if (activeCount < 1)
-            {
-                SendPrivate(ui, clientId, WHITE + "No players on Red/Blue teams to vote." + EC);
-                return false;
-            }
-
-            foreach (var kvp in PlayerMutePlugin.ActiveVotes)
-            {
-                if (kvp.Value.Voters.Contains(senderSteam))
-                {
-                    SendPrivate(ui, clientId, WHITE + "You cannot start a new vote while you have an active vote. Use /y to vote yes on existing votes." + EC);
-                    return false;
-                }
-            }
-
-            int votesNeeded = Mathf.CeilToInt(activeCount * 0.75f);
 
             // /votemute
             if (cmd == "/votemute" || cmd == "/vm")
@@ -179,24 +165,30 @@ public static class VoteCommands
                 }
 
                 string targetName = target != null && !string.IsNullOrEmpty(target.Username) ? target.Username : targetSteam.ToString();
-                string voteKey = "votemute " + targetSteam;
+                string shownTarget = target != null ? ColoredVoteName(target) : targetSteam.ToString();
 
-                return ProcessVote(ui, nm, player, clientId, senderSteam, senderName, voteKey, votesNeeded, 
-                    "mute " + targetName, 
+                return CastOrStartVote(ui, player, clientId, new VoteProposal(
+                    VOTE_NAME_PREFIX + "mute:" + targetSteam,
+                    "Mute " + shownTarget,
+                    "use /vm or /votemute",
+                    "Mute " + shownTarget + " for 10 minutes?",
+                    PlayingTeams,
                     () => {
                         PlayerMutePlugin.SetMutedTimed(targetSteam, DateTime.UtcNow.AddMinutes(10));
                         Broadcast(ui, ORANGE + B + "Vote Passed" + EB + EC + WHITE + " - " + targetName + " has been muted for 10 minutes" + EC);
                     },
-                    new object[] { targetSteam, targetName });
+                    targetSteam.ToString()));
             }
 
             // /votepause
             if (cmd == "/votepause" || cmd == "/vp")
             {
-                string voteKey = "votepause";
-
-                return ProcessVote(ui, nm, player, clientId, senderSteam, senderName, voteKey, votesNeeded,
-                    "pause the game",
+                return CastOrStartVote(ui, player, clientId, new VoteProposal(
+                    VOTE_NAME_PREFIX + "pause",
+                    "Pause",
+                    "use /vp or /votepause",
+                    "Pause the game?",
+                    PlayingTeams,
                     () => {
                         var gm = GameCompat.GameManager;
                         if (gm != null)
@@ -226,17 +218,18 @@ public static class VoteCommands
                             }
                             Broadcast(ui, ORANGE + B + "Vote Passed" + EB + EC + WHITE + " - Game paused" + EC);
                         }
-                    },
-                    null);
+                    }));
             }
 
             // /voteresume
             if (cmd == "/voteresume" || cmd == "/vr")
             {
-                string voteKey = "voteresume";
-
-                return ProcessVote(ui, nm, player, clientId, senderSteam, senderName, voteKey, votesNeeded,
-                    "resume the game",
+                return CastOrStartVote(ui, player, clientId, new VoteProposal(
+                    VOTE_NAME_PREFIX + "resume",
+                    "Resume",
+                    "use /vr or /voteresume",
+                    "Resume the game?",
+                    PlayingTeams,
                     () => {
                         var gm = GameCompat.GameManager;
                         if (gm != null)
@@ -265,8 +258,7 @@ public static class VoteCommands
                             }
                             Broadcast(ui, ORANGE + B + "Vote Passed" + EB + EC + WHITE + " - Game resumed" + EC);
                         }
-                    },
-                    null);
+                    }));
             }
             // /votefaceoff
             if (cmd == "/votefaceoff" || cmd == "/vf")
@@ -283,10 +275,12 @@ public static class VoteCommands
                     }
                 }
 
-                string voteKey = "votefaceoff";
-
-                return ProcessVote(ui, nm, player, clientId, senderSteam, senderName, voteKey, votesNeeded,
-                    "call a faceoff",
+                return CastOrStartVote(ui, player, clientId, new VoteProposal(
+                    VOTE_NAME_PREFIX + "faceoff",
+                    "Faceoff",
+                    "use /vf or /votefaceoff",
+                    "Call a faceoff?",
+                    PlayingTeams,
                     () => {
                         var gm = GameCompat.GameManager;
                         if (gm != null)
@@ -314,8 +308,7 @@ public static class VoteCommands
 
                             Broadcast(ui, ORANGE + B + "Vote Passed" + EB + EC + WHITE + " - Faceoff called" + EC);
                         }
-                    },
-                    null);
+                    }));
             }
             // /votesetgoals
             if (cmd == "/votesetgoals" || cmd == "/vsg")
@@ -342,10 +335,14 @@ public static class VoteCommands
                 bool isBlue = team.StartsWith("b");
                 string teamName = isBlue ? "BLUE" : "RED";
                 string teamColor = isBlue ? BLUE : RED;
-                string voteKey = "votesetgoals " + teamName + " " + goals;
+                string shownTeam = PlayerUtils.WrapInTeamColor(teamName, isBlue ? PlayerTeam.Blue : PlayerTeam.Red);
 
-                return ProcessVote(ui, nm, player, clientId, senderSteam, senderName, voteKey, votesNeeded,
-                    "set " + teamName + " goals to " + goals,
+                return CastOrStartVote(ui, player, clientId, new VoteProposal(
+                    VOTE_NAME_PREFIX + "setgoals:" + teamName + ":" + goals,
+                    "Set " + shownTeam + " goals to " + goals,
+                    "use /vsg or /votesetgoals",
+                    "Set " + shownTeam + " goals to " + goals + "?",
+                    PlayingTeams,
                     () => {
                         var gm = GameCompat.GameManager;
                         if (gm != null)
@@ -357,8 +354,7 @@ public static class VoteCommands
                             
                             Broadcast(ui, ORANGE + B + "Vote Passed" + EB + EC + WHITE + " - " + teamColor + B + teamName + EB + EC + WHITE + " goals set to " + goals + EC);
                         }
-                    },
-                    new object[] { isBlue, goals });
+                    }));
             }
 
             // /votesettime
@@ -379,10 +375,12 @@ public static class VoteCommands
                 int minutes = seconds / 60;
                 int secs = seconds % 60;
                 string timeStr = minutes > 0 ? $"{minutes}m {secs}s" : $"{secs}s";
-                string voteKey = "votesettime " + seconds;
-
-                return ProcessVote(ui, nm, player, clientId, senderSteam, senderName, voteKey, votesNeeded,
-                    "set time to " + timeStr,
+                return CastOrStartVote(ui, player, clientId, new VoteProposal(
+                    VOTE_NAME_PREFIX + "settime:" + seconds,
+                    "Set time to " + timeStr,
+                    "use /vst or /votesettime",
+                    "Set the time to " + timeStr + "?",
+                    PlayingTeams,
                     () => {
                         var gm = GameCompat.GameManager;
                         if (gm != null)
@@ -390,8 +388,7 @@ public static class VoteCommands
                             gm.Server_SetGameState(null, new int?(seconds), null, null, null, null);
                             Broadcast(ui, ORANGE + B + "Vote Passed" + EB + EC + WHITE + " - Time set to " + timeStr + EC);
                         }
-                    },
-                    new object[] { seconds });
+                    }));
             }
 
             // /votesetstate
@@ -415,10 +412,12 @@ public static class VoteCommands
                 else if (period == 3) periodStr = "3rd period";
                 else periodStr = $"Overtime {period - 3}";
                 
-                string voteKey = "votesetstate " + period;
-
-                return ProcessVote(ui, nm, player, clientId, senderSteam, senderName, voteKey, votesNeeded,
-                    "set state to " + periodStr,
+                return CastOrStartVote(ui, player, clientId, new VoteProposal(
+                    VOTE_NAME_PREFIX + "setstate:" + period,
+                    "Set state to " + periodStr,
+                    "use /vss or /votesetstate",
+                    "Set the game to " + periodStr + "?",
+                    PlayingTeams,
                     () => {
                         var gm = GameCompat.GameManager;
                         if (gm != null)
@@ -426,8 +425,7 @@ public static class VoteCommands
                             gm.Server_SetGameState(null, null, new int?(period), null, null, null);
                             Broadcast(ui, ORANGE + B + "Vote Passed" + EB + EC + WHITE + " - Game state set to " + periodStr + EC);
                         }
-                    },
-                    new object[] { period });
+                    }));
             }
 
             return false;
@@ -440,113 +438,103 @@ public static class VoteCommands
         }
     }
 
-    private static bool ProcessVote(ChatManager ui, NetworkManager nm, Player voter, ulong clientId, 
-                                     ulong voterSteam, string voterName, string voteKey, int votesNeeded,
-                                     string description, Action onSuccess, object data)
+    // Joins the running vote of the same name, or starts it. The game's VoteManager then counts the ballots,
+    // times the vote out, announces start/progress/outcome in chat and runs the proposal's action if it passes.
+    private static bool CastOrStartVote(ChatManager ui, Player player, ulong clientId, VoteProposal proposal)
     {
-        try
+        var voteManager = GameCompat.VoteManager;
+        if (voteManager == null)
         {
-            if (voter.Team != PlayerTeam.Red && voter.Team != PlayerTeam.Blue)
-            {
-                SendPrivate(ui, clientId, WHITE + "Only players on Red or Blue teams can vote." + EC);
-                return false;
-            }
-
-            if (!PlayerMutePlugin.ActiveVotes.ContainsKey(voteKey))
-            {
-                var voteData = new PlayerMutePlugin.VoteData
-                {
-                    Command = description,
-                    VotesNeeded = votesNeeded,
-                    Timeout = 60f,
-                    Data = data,
-                    OnSuccess = onSuccess
-                };
-                voteData.Voters.Add(voterSteam);
-                PlayerMutePlugin.ActiveVotes[voteKey] = voteData;
-
-                string voterColor = voter.Team == PlayerTeam.Red ? RED : (voter.Team == PlayerTeam.Blue ? BLUE : WHITE);
-                Broadcast(ui, voterColor + B + voterName + EB + EC + WHITE + " started a vote to " + description + " (1/" + votesNeeded + ")");
-
-                if (votesNeeded <= 1)
-                {
-                    PlayerMutePlugin.ActiveVotes.Remove(voteKey);
-                    onSuccess?.Invoke();
-                }
-            }
-            else
-            {
-                var voteData = PlayerMutePlugin.ActiveVotes[voteKey];
-                
-                if (voteData.Voters.Contains(voterSteam))
-                {
-                    SendPrivate(ui, clientId, WHITE + "You have already voted for this." + EC);
-                    return false;
-                }
-
-                voteData.Voters.Add(voterSteam);
-                int currentVotes = voteData.Voters.Count;
-
-                if (currentVotes >= votesNeeded)
-                {
-                    PlayerMutePlugin.ActiveVotes.Remove(voteKey);
-                    voteData.OnSuccess?.Invoke();
-                }
-                else
-                {
-                    string voterColor = voter.Team == PlayerTeam.Red ? RED : (voter.Team == PlayerTeam.Blue ? BLUE : WHITE);
-                    Broadcast(ui, voterColor + B + voterName + EB + EC + WHITE + " voted to " + description + " (" + currentVotes + "/" + votesNeeded + ")");
-                }
-            }
-
+            SendPrivate(ui, clientId, WHITE + "Voting is not available right now." + EC);
             return false;
         }
-        catch (Exception e)
+
+        VoteCastResult result;
+        if (VoteRegistry.TryGetTeamVoteByName(proposal.Name, player.Team, out var runningVote))
         {
-            Debug.LogError($"[MuteMod] Error in ProcessVote: {e}");
-            try { SendPrivate(ui, clientId, RED + "An error occurred processing your vote." + EC); } catch { }
+            result = voteManager.Server_CastVote(runningVote.Id, player, true);
+        }
+        else if (HasVotedInModVote(player))
+        {
+            SendPrivate(ui, clientId, WHITE + "You cannot start a new vote while a vote you took part in is still running." + EC);
             return false;
+        }
+        else
+        {
+            result = voteManager.Server_StartVote(player, proposal);
+        }
+
+        ReportCastResult(ui, clientId, result);
+        return false;
+    }
+
+    // Answers the oldest running vote, ours or the game's, that the player can take part in and has not answered
+    private static bool CastPendingVote(ChatManager ui, Player player, ulong clientId, bool inFavour)
+    {
+        var voteManager = GameCompat.VoteManager;
+        if (voteManager != null && player != null)
+        {
+            string steamId = player.SteamId;
+            var votes = VoteRegistry.Votes;
+            for (int i = 0; i < votes.Count; i++)
+            {
+                int voteId = votes[i].Id;
+                if (VoteRegistry.IsVoter(voteId, steamId) && !VoteRegistry.HasVoted(voteId, steamId))
+                {
+                    ReportCastResult(ui, clientId, voteManager.Server_CastVote(voteId, player, inFavour));
+                    return false;
+                }
+            }
+        }
+
+        SendPrivate(ui, clientId, WHITE + "No active votes to vote on, or you've already voted." + EC);
+        return false;
+    }
+
+    private static bool HasVotedInModVote(Player player)
+    {
+        var votes = VoteRegistry.Votes;
+        for (int i = 0; i < votes.Count; i++)
+        {
+            if (votes[i].Name.ToString().StartsWith(VOTE_NAME_PREFIX, StringComparison.Ordinal) &&
+                VoteRegistry.HasVoted(votes[i].Id, player.SteamId))
+                return true;
+        }
+        return false;
+    }
+
+    private static void ReportCastResult(ChatManager ui, ulong clientId, VoteCastResult result)
+    {
+        switch (result)
+        {
+            case VoteCastResult.Cast:
+                break;
+            case VoteCastResult.AlreadyVoted:
+                SendPrivate(ui, clientId, WHITE + "You have already voted for this." + EC);
+                break;
+            case VoteCastResult.VoteNotFound:
+                SendPrivate(ui, clientId, WHITE + "This vote has ended." + EC);
+                break;
+            default:
+                SendPrivate(ui, clientId, WHITE + "You can't take part in this vote." + EC);
+                break;
         }
     }
 
-    private static bool ProcessVoteYes(ChatManager ui, NetworkManager nm, Player voter, ulong clientId,
-                                       ulong voterSteam, string voterName, string voteKey, PlayerMutePlugin.VoteData voteData)
+    // Vote text is replicated in fixed-size strings and the game refuses a vote whose text does not fit,
+    // so cap the username at this many UTF-8 bytes
+    private const int MAX_VOTE_NAME_BYTES = 32;
+
+    // The player's name in their team color, as a player tag: clients show it as "#number name",
+    // or as an alias when they hide other players' identities
+    private static string ColoredVoteName(Player p)
     {
-        try
+        string name = p.Username ?? string.Empty;
+        while (name.Length > 0 &&
+               (Encoding.UTF8.GetByteCount(name) > MAX_VOTE_NAME_BYTES || char.IsHighSurrogate(name[name.Length - 1])))
         {
-            if (voter.Team != PlayerTeam.Red && voter.Team != PlayerTeam.Blue)
-            {
-                SendPrivate(ui, clientId, WHITE + "Only players on Red or Blue teams can vote." + EC);
-                return false;
-            }
-
-            if (voteData.Voters.Contains(voterSteam))
-            {
-                SendPrivate(ui, clientId, WHITE + "You have already voted for this." + EC);
-                return false;
-            }
-
-            voteData.Voters.Add(voterSteam);
-            int currentVotes = voteData.Voters.Count;
-
-            if (currentVotes >= voteData.VotesNeeded)
-            {
-                PlayerMutePlugin.ActiveVotes.Remove(voteKey);
-                voteData.OnSuccess?.Invoke();
-            }
-            else
-            {
-                string voterColor = voter.Team == PlayerTeam.Red ? RED : (voter.Team == PlayerTeam.Blue ? BLUE : WHITE);
-                Broadcast(ui, voterColor + B + voterName + EB + EC + WHITE + " voted to " + voteData.Command + " (" + currentVotes + "/" + voteData.VotesNeeded + ")");
-            }
-
-            return false;
+            name = name.Substring(0, name.Length - 1);
         }
-        catch (Exception e)
-        {
-            Debug.LogError($"[MuteMod] Error in ProcessVoteYes: {e}");
-            try { SendPrivate(ui, clientId, RED + "An error occurred processing your vote." + EC); } catch { }
-            return false;
-        }
+        return PlayerUtils.WrapInTeamColor($"<player={p.SteamId}:{p.Number}>{name}</player>", p.Team);
     }
 }
