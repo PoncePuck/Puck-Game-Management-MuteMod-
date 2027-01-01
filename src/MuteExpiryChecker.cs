@@ -1,4 +1,5 @@
-// MuteExpiryChecker.cs - Handles mute expiration (the game's VoteManager times out votes)
+// MuteExpiryChecker.cs - Handles mute expiration (the game's VoteManager times out votes) and the rest of what
+// MuteMod does every frame
 
 using System;
 using System.Collections.Generic;
@@ -14,6 +15,7 @@ public class MuteExpiryChecker : MonoBehaviour
     {
         if (NetworkManager.Singleton == null || !NetworkManager.Singleton.IsServer) return;
 
+        ScrambleVotes.Tick();
         ChatServerPatch.FlushPendingChats();
 
         if (Time.realtimeSinceStartup < nextCheckTime) return;

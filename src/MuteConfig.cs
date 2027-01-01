@@ -44,7 +44,7 @@ public static class MuteConfigManager
     /// Gets the config directory inside the Puck game folder
     /// Creates it if it doesn't exist
     /// </summary>
-    private static string ConfigDir
+    internal static string ConfigDir
     {
         get
         {

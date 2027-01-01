@@ -19,9 +19,9 @@ public static class VoteCommands
     private const string B = ChatColors.B, EB = ChatColors.EB, EC = ChatColors.EC;
 
     // Names of MuteMod's votes start with this, to tell them apart from the game's own votes (kick, start, ...)
-    private const string VOTE_NAME_PREFIX = "mm:";
+    internal const string VOTE_NAME_PREFIX = "mm:";
 
-    private static readonly PlayerTeam[] PlayingTeams = { PlayerTeam.Blue, PlayerTeam.Red };
+    internal static readonly PlayerTeam[] PlayingTeams = { PlayerTeam.Blue, PlayerTeam.Red };
 
     public static bool IsVoteCommand(string cmd)
     {
@@ -32,8 +32,11 @@ public static class VoteCommands
                cmd == "/votesetgoals" || cmd == "/vsg" ||
                cmd == "/votesettime" || cmd == "/vst" ||
                cmd == "/votesetstate" || cmd == "/vss" ||
-               cmd == "/y" || cmd == "/n";
+               IsYes(cmd) || IsNo(cmd);
     }
+
+    private static bool IsYes(string cmd) => cmd == "/y" || cmd == "/yes";
+    private static bool IsNo(string cmd) => cmd == "/n" || cmd == "/no";
 
     private static void SendPrivate(ChatManager ui, ulong clientId, string msg)
     {
@@ -56,7 +59,8 @@ public static class VoteCommands
         // Small delay to let the phase transition settle
         yield return new WaitForSeconds(0.1f);
         
-        if (gm == null) yield break;
+        // A faceoff leads to Play. Anything else means a new game has begun meanwhile, so leave its clock alone.
+        if (gm == null || gm.Phase != GamePhase.Play) yield break;
 
         // Restore the original game clock after the faceoff countdown completes.
         if (originalPhase != GamePhase.FaceOff)
@@ -125,6 +129,33 @@ public static class VoteCommands
         }
     }
 
+    // Ends a pause: everyone and the puck go on with the speed they had, and the clock runs again
+    internal static void ResumeGame(GameManager gm)
+    {
+        // B310: Server_Resume removed - unfreeze players/puck manually
+        FreezeAllPlayers(false);
+
+        // Resume the game timer
+        gm.Server_StartTicking();
+
+        // Unfreeze puck with velocity restoration
+        var puck = UnityEngine.Object.FindAnyObjectByType<Puck>();
+        if (puck != null)
+        {
+            GameCompat.UnfreezePuck(puck);
+            if (PlayerMutePlugin.FrozenPuck != null)
+            {
+                var rb = puck.GetComponent<Rigidbody>();
+                if (rb != null)
+                {
+                    rb.linearVelocity = PlayerMutePlugin.FrozenPuck.LinearVelocity;
+                    rb.angularVelocity = PlayerMutePlugin.FrozenPuck.AngularVelocity;
+                }
+                PlayerMutePlugin.FrozenPuck = null;
+            }
+        }
+    }
+
     public static bool HandleVoteCommand(ChatManager ui, Player player, ulong clientId, string cmd, string arg1, string arg2)
     {
         try
@@ -132,9 +163,9 @@ public static class VoteCommands
             var nm = ui.NetworkManager;
 
             // /y and /n answer the oldest vote the player has not answered yet, like the Vote Yes / Vote No keys
-            if (cmd == "/y" || cmd == "/n")
+            if (IsYes(cmd) || IsNo(cmd))
             {
-                return CastPendingVote(ui, player, clientId, cmd == "/y");
+                return CastPendingVote(ui, player, clientId, IsYes(cmd));
             }
 
             if (player.Team != PlayerTeam.Red && player.Team != PlayerTeam.Blue)
@@ -234,28 +265,7 @@ public static class VoteCommands
                         var gm = GameCompat.GameManager;
                         if (gm != null)
                         {
-                            // B310: Server_Resume removed - unfreeze players/puck manually
-                            FreezeAllPlayers(false);
-                            
-                            // Resume the game timer
-                            gm.Server_StartTicking();
-                            
-                            // Unfreeze puck with velocity restoration
-                            var puck = UnityEngine.Object.FindAnyObjectByType<Puck>();
-                            if (puck != null)
-                            {
-                                GameCompat.UnfreezePuck(puck);
-                                if (PlayerMutePlugin.FrozenPuck != null)
-                                {
-                                    var rb = puck.GetComponent<Rigidbody>();
-                                    if (rb != null)
-                                    {
-                                        rb.linearVelocity = PlayerMutePlugin.FrozenPuck.LinearVelocity;
-                                        rb.angularVelocity = PlayerMutePlugin.FrozenPuck.AngularVelocity;
-                                    }
-                                    PlayerMutePlugin.FrozenPuck = null;
-                                }
-                            }
+                            ResumeGame(gm);
                             Broadcast(ui, ORANGE + B + "Vote Passed" + EB + EC + WHITE + " - Game resumed" + EC);
                         }
                     }));
@@ -440,7 +450,7 @@ public static class VoteCommands
 
     // Joins the running vote of the same name, or starts it. The game's VoteManager then counts the ballots,
     // times the vote out, announces start/progress/outcome in chat and runs the proposal's action if it passes.
-    private static bool CastOrStartVote(ChatManager ui, Player player, ulong clientId, VoteProposal proposal)
+    internal static bool CastOrStartVote(ChatManager ui, Player player, ulong clientId, VoteProposal proposal)
     {
         var voteManager = GameCompat.VoteManager;
         if (voteManager == null)
@@ -503,7 +513,7 @@ public static class VoteCommands
         return false;
     }
 
-    private static void ReportCastResult(ChatManager ui, ulong clientId, VoteCastResult result)
+    internal static void ReportCastResult(ChatManager ui, ulong clientId, VoteCastResult result)
     {
         switch (result)
         {

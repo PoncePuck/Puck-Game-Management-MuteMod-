@@ -1,5 +1,5 @@
 // MutePlugin.cs - Main plugin entry point for MuteMod
-// Handles: Player muting (text/voice), admin/mod system, timed mutes
+// Handles: Player muting (text/voice), admin/mod system, timed mutes, votes
 
 using System;
 using System.Collections.Generic;
@@ -57,6 +57,7 @@ public class PlayerMutePlugin : IPuckPlugin
         try
         {
             MuteConfigManager.LoadConfig();
+            ScrambleConfig.Load(); // Read again for every session. Here it is so that there is a file to edit from the start.
 
             if (Config.MutedIds != null)
                 foreach (var id in Config.MutedIds)
@@ -104,6 +105,9 @@ public class PlayerMutePlugin : IPuckPlugin
         {
             var checker = GameObject.Find("MuteExpiryChecker");
             if (checker != null) UnityEngine.Object.Destroy(checker);
+
+            try { ScrambleVotes.Disable(); }
+            catch (Exception e) { Debug.LogError("[MuteMod] Could not take back the scramble votes: " + e); }
 
             harmony.UnpatchSelf();
             Debug.Log("[MuteMod] Disabled and unpatched.");
