@@ -1,5 +1,6 @@
 // GameCompat.cs - Access to game managers and shims for APIs the game no longer exposes
 
+using HarmonyLib;
 using UnityEngine;
 
 public static class GameCompat
@@ -21,6 +22,36 @@ public static class GameCompat
     {
         if (cached == null) cached = Object.FindAnyObjectByType<T>();
         return cached;
+    }
+
+    // The game mode that is running. What its own votes do is protected, so the members below reach it by name:
+    // after a game update, look here first.
+    public static object SelectedGameMode
+    {
+        get
+        {
+            var manager = GameModeManager;
+            return manager != null ? AccessTools.Field(typeof(GameModeManager), "selectedGameMode")?.GetValue(manager) : null;
+        }
+    }
+
+    // Starts a new game, the same as when the game's own /vs vote passes
+    public static void StartGame()
+    {
+        object mode = SelectedGameMode;
+        var start = mode != null ? AccessTools.Method(mode.GetType(), "StartGame", new[] { typeof(GamePhase) }) : null;
+        if (start != null) start.Invoke(mode, new object[] { GamePhase.PreGame });
+        else Debug.LogError("[MuteMod] This build of the game has no StartGame to call.");
+    }
+
+    // Sets what the clock goes back to when a faceoff ends. The game itself notes it at every goal.
+    public static bool SetTickAfterFaceoff(int tick)
+    {
+        object mode = SelectedGameMode;
+        var remainder = mode != null ? AccessTools.Field(mode.GetType(), "tickRemainder") : null;
+        if (remainder == null) return false;
+        remainder.SetValue(mode, tick);
+        return true;
     }
 
     // Puck.Server_Freeze / Server_Unfreeze were removed; the game still derives Puck.IsFrozen from the constraints.

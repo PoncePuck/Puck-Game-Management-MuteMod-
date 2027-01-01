@@ -97,11 +97,7 @@ public static class ChatServerPatch
     {
         try
         {
-            var gameModeManager = GameCompat.GameModeManager;
-            if (gameModeManager == null) return fallbackTick;
-
-            var selectedGameModeField = typeof(GameModeManager).GetField("selectedGameMode", BindingFlags.Instance | BindingFlags.NonPublic);
-            var selectedGameMode = selectedGameModeField?.GetValue(gameModeManager);
+            var selectedGameMode = GameCompat.SelectedGameMode;
             if (selectedGameMode == null) return fallbackTick;
 
             var configProperty = selectedGameMode.GetType().GetProperty("Config", BindingFlags.Instance | BindingFlags.Public);
@@ -456,7 +452,8 @@ public static class ChatServerPatch
                     "\n/jump <player>" +
                     "\n/settime <seconds>" +
                     "\n/setgoals <blue|red> <amount>" +
-                    "\n/setstate <period>" + EB + EC;
+                    "\n/setstate <period>" +
+                    "\n/sc | /ssc <force|cancel>" + EB + EC;
             }
             
             SendPrivate(ui, clientId, helpText);
@@ -1234,7 +1231,8 @@ public static class ChatServerPatch
         // Small delay to let the phase transition settle
         yield return new WaitForSeconds(0.1f);
         
-        if (gm == null) yield break;
+        // A faceoff leads to Play. Anything else means a new game has begun meanwhile, so leave its clock alone.
+        if (gm == null || gm.Phase != GamePhase.Play) yield break;
 
         // Restore the tick (remaining period time) that was active before the faceoff
         // If we were in Play phase, the game auto-transitions to Play after faceoff, just fix the tick

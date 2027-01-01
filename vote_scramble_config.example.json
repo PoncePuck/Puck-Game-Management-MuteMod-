@@ -1,0 +1,7 @@
+{
+  "Scramble": true,
+  "StartAndScramble": true,
+  "MinPlayers": 4,
+  "CooldownSeconds": 180,
+  "OffWhenServerNameHas": "ranked"
+}
